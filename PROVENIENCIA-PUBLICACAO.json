@@ -1,0 +1,41 @@
+{
+  "id": "P03",
+  "projeto": "VISAMOVI",
+  "estado": "candidato; não instalado",
+  "origem": "Inventário R3 v6, 31/12/2026",
+  "sha256_origem": "31e62ce0209ce857028534a550529913eb310dadc85b4cc97557c5fb520f3e43",
+  "arquivos_originais": [
+    {
+      "path": "exemplo-keypoints-sinteticos.json",
+      "sha256": "eb70ed983e55b342e9b1d453550bf5d1d8d02505b48f54bbd2c224d112f0f10c"
+    },
+    {
+      "path": "perfil-sintetico.json",
+      "sha256": "0db7c165d74bc1e2748a7c650bbddba8ebeb6543f45d69c52d7908f2b5ea0ab8"
+    },
+    {
+      "path": "requirements.txt",
+      "sha256": "70d98229e59bcb555c9d9631fa7abbe157b4cf5ae8ff79e3792c1b0fb3805cd1"
+    },
+    {
+      "path": "test_visamovi.py",
+      "sha256": "44f4ecd91f27dae722dab205b60850e86701f51558fbd276db320dcc42f40835"
+    },
+    {
+      "path": "visamovi_core.py",
+      "sha256": "5df6c51e24c28d712cb43fadadd2afe979f1093f818037eb3af87bc34edfd29e"
+    },
+    {
+      "path": "visamovi_studio.py",
+      "sha256": "f1c6df0caee50c16f727a039626aef00578ec6541475536faa36ab563f4250c1"
+    },
+    {
+      "path": "visamovi_video_panel.py",
+      "sha256": "fa6a0d89bcf7caa0b9c29bd005dfea8823080c56c5d23c8a0f45126acd89d977"
+    }
+  ],
+  "excluidos_total": 13,
+  "limites": [
+    "Procedimento de QA de vídeo separado e não incluído; corpo/gesto sintético offline, nenhuma câmera ou comando real."
+  ]
+}
