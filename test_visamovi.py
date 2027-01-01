@@ -32,21 +32,23 @@ class Tests(unittest.TestCase):
  def test_unregistered_command(self):
     p=copy.deepcopy(self.p);self.assertRaises(ValueError,V.bind,p,"pinça","press_key_ctrl")
  def test_gate_strict(self):
-    e=V.classify(self.p,V.fixture("pinça","gate-a",222));self.assertFalse(e["abstain"]);g=V.Gate()
-    self.assertFalse(g.emit(self.p,e)["accepted"]);g.arm(True)
-    self.assertFalse(g.emit(self.p,e,scope="real")["accepted"])
-    r=g.emit(self.p,e,now=10.);self.assertTrue(r["accepted"]);self.assertFalse(r["executed"])
-    self.assertFalse(g.emit(self.p,e,now=20.)["accepted"])
-    e2=V.classify(self.p,V.fixture("pinça","gate-b",222));self.assertFalse(g.emit(self.p,e2,now=10.2)["accepted"]);self.assertTrue(g.emit(self.p,e2,now=12.)["accepted"])
+    seq=V.fixture("pinça","gate-a",222);e=V.classify(self.p,seq);self.assertFalse(e["abstain"]);g=V.Gate()
+    self.assertFalse(g.emit(self.p,e,seq=seq)["accepted"]);g.arm(True,self.p)
+    self.assertFalse(g.emit(self.p,e,scope="real",seq=seq)["accepted"])
+    r=g.emit(self.p,e,now=10.,seq=seq);self.assertTrue(r["accepted"]);self.assertFalse(r["executed"])
+    self.assertFalse(g.emit(self.p,e,now=20.,seq=seq)["accepted"])
+    seq2=V.fixture("pinça","gate-b",223);e2=V.classify(self.p,seq2);self.assertFalse(g.emit(self.p,e2,now=10.2,seq=seq2)["accepted"]);self.assertTrue(g.emit(self.p,e2,now=12.,seq=seq2)["accepted"])
  def test_gate_weak_or_forged(self):
-    e=V.classify(self.p,V.fixture("pinça","gate-c",333));g=V.Gate();g.arm(True)
+    seq=V.fixture("pinça","gate-c",333);e=V.classify(self.p,seq);g=V.Gate();g.arm(True,self.p)
     for bad in (dict(e,confidence=.2),dict(e,schema="arbitrary"),dict(e,evidence="wrong"),dict(e,margin=.01),dict(e,hold_seconds=.1),dict(e,abstain=True)):
-      self.assertFalse(g.emit(self.p,bad)["accepted"])
+      self.assertFalse(g.emit(self.p,bad,seq=seq)["accepted"])
  def test_profile_roundtrip(self):
     p=json.loads(json.dumps(self.p));self.assertEqual(V.validate_profile(p),self.p)
     q=copy.deepcopy(p);q["templates"][0]["frames"][0][0][0][0]+=1.;self.assertRaises(ValueError,V.validate_profile,q)
  def test_native_votra_timing(self):
-    C=V.votra_clock();self.assertIsNotNone(C);c=C(file_source=True,fps=25.);self.assertEqual(c.sample(0,0),(0.,"video_nominal_fps"));self.assertEqual(c.sample(1,.99),(.04,"video_nominal_fps"));self.assertRaises(ValueError,c.sample,1,2)
+    C=V.votra_clock()
+    if C is None:self.skipTest("VOTRA opcional não redistribuído")
+    c=C(file_source=True,fps=25.);self.assertEqual(c.sample(0,0),(0.,"video_nominal_fps"));self.assertEqual(c.sample(1,.99),(.04,"video_nominal_fps"));self.assertRaises(ValueError,c.sample,1,2)
  def test_fixture_gate_metrics(self):
     r=V.evaluate(5000);self.assertEqual(r["false_action_fixture"],0);self.assertGreaterEqual(r["precision"],.95);self.assertGreaterEqual(r["recall"],.90);self.assertEqual(r["physical_actions"],0);self.assertEqual(r["sessions"],88)
 if __name__=="__main__":unittest.main(verbosity=2)

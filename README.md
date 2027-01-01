@@ -31,3 +31,21 @@ Arquivo ZIP candidato original verificado por SHA256; seleção não destrutiva 
 Esta seleção preserva apenas fontes textuais próprias revisadas, testes e fixtures sintéticas identificadas. Exclui executáveis, imagens, dados privados, capturas, provas locais, backups e fornecedores com aprovação pública pendente. Não equivale ao pacote executável completo; executar apenas em ambiente de desenvolvimento auditado. Nenhuma nova suíte foi executada nesta triagem.
 
 - Procedimento de QA de vídeo separado e não incluído; corpo/gesto sintético offline, nenhuma câmera ou comando real.
+
+## R3 — simulação com prova da janela original
+O Gate antigo podia aceitar um evento fabricado com campos não finitos. R3 exige
+ativação explícita vinculada ao hash do perfil, recebe a mesma sequência local
+consentida que originou o evento e reclassifica para conferir todos os campos.
+Marcadores NaN/inf, evento sem janela, perfil alterado, consentimento revogado,
+origem mista ou repetição de conteúdo (mesmo com outro ID de sessão) são recusados.
+A API local é `gate.arm(True, profile)` e `gate.emit(profile, event, seq=window)`.
+A alteração do perfil desarma o Gate até nova confirmação; a pausa não executa
+nenhum comando real. O recibo inclui a identidade declarada da janela e do perfil.
+Hash/reclassificação não autenticam uma pessoa nem tornam a sequência medida real.
+O modo continua exclusivamente simulado, sem câmera, identificação ou dispositivo.
+
+O teste do relógio VOTRA permanece opcional quando o componente externo não é
+redistribuído; não abrirá câmera. QA sintético mede p95 do classificador e, separado,
+p95 do Gate com reexecução; isso não representa latência de sensor/dispositivo.
+Testes: `python -m unittest discover -s . -q`; smoke Qt offscreen:
+`python smoke_gate_r3.py`.
