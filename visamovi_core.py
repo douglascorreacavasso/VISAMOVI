@@ -18,10 +18,10 @@ def point(p):
     return p
 def validate(seq):
     need(isinstance(seq,list) and 15<=len(seq)<=220,"Janela fora do limite")
-    sid=seq[0].get("session_id");need(isinstance(sid,str) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}",sid),"Sessão inválida")
-    last=None
+    need(isinstance(seq[0],dict),"Frame inválido");sid=seq[0].get("session_id");need(isinstance(sid,str) and re.fullmatch(r"[A-Za-z0-9_-]{1,64}",sid),"Sessão inválida")
+    last=None;source=seq[0].get("source")
     for f in seq:
-        need(isinstance(f,dict) and f.get("schema")==SCHEMA and f.get("session_id")==sid and f.get("consent") is True and f.get("source") in ("synthetic","offline_authorized"),"Consentimento/sessão/origem ausentes")
+        need(isinstance(f,dict) and set(f)=={"schema","session_id","source","consent","ts","keypoints"} and f.get("schema")==SCHEMA and f.get("session_id")==sid and f.get("consent") is True and f.get("source")==source and source in ("synthetic","offline_authorized"),"Consentimento/sessão/origem ausentes")
         t=f.get("ts");need(finite(t) and t>=0 and (last is None or 0.005<=t-last<=.14),"Timestamp irregular, duplicado ou salto temporal");last=t
         k=f.get("keypoints");need(isinstance(k,list) and len(k)==75 and all(x is None for x in k[:11]),"75 pontos corpo/mãos; pontos faciais devem ser nulos")
         for v in k[11:]:
@@ -108,29 +108,48 @@ def classify(profile,seq):
         need(len(scores)>=2,"Treino insuficiente ou tempo incompatível: duas classes com ≥5 sessões")
         best,label=scores[0];second=scores[1][0];margin=second-best;confidence=max(0.,1-best/.24)
         if best>.085 or margin<.038:return event("Distância ou margem insuficiente",seg,distance=best,margin=margin,confidence=confidence)
-        return event("Reconhecimento de fixture/offline; nenhuma ação",seg,label=label,confidence=confidence,margin=margin,abstain=False,distance=best)
+        return event("Reconhecimento de fixture/offline; nenhuma ação",seg,label=label,confidence=confidence,margin=margin,abstain=False,distance=best,profile_sha=digest(profile),sequence_sha=digest(seq))
     except (ValueError,KeyError,TypeError,AttributeError,IndexError) as e:return event(str(e))
 def bind(profile,label,command):
     need(label in {t["label"] for t in profile["templates"]} and command in COMMANDS,"Somente comando simulado registrado")
     profile["bindings"][label]=command;profile["revision"]+=1
-def resolve_binding(profile,g,scope="simulation"):
-    if scope!="simulation" or not isinstance(g,dict) or g.get("schema")!="visamovi.event/1" or g.get("abstain") is not False:return None
-    try:validate_profile(profile)
-    except (ValueError,KeyError,TypeError,AttributeError):return None
-    cmd=profile["bindings"].get(g.get("label"))
-    if cmd not in COMMANDS or not isinstance(g.get("evidence"),str) or not re.fullmatch(r"[a-f0-9]{64}",g["evidence"]):return None
+def verify_event(profile,g,seq):
+    # A SHA alone is not proof of an authorized landmark sequence. Reclassify
+    # the supplied offline window under the current profile and match exactly.
+    if not isinstance(g,dict) or g.get("schema")!="visamovi.event/1" or g.get("abstain") is not False or not isinstance(seq,list):return False
+    if not all(finite(g.get(k)) for k in ("confidence","margin","hold_seconds","end_ts","distance")):return False
+    if not (.64<=g["confidence"]<=1 and .038<=g["margin"] and .299<=g["hold_seconds"] and 0<=g["distance"]<=.085 and g["end_ts"]>=0):return False
+    try:
+        validate(seq);validate_profile(profile)
+        return g.get("profile_sha")==digest(profile) and g.get("sequence_sha")==digest(seq) and classify(profile,seq)==g
+    except (ValueError,TypeError,KeyError,AttributeError,IndexError,OverflowError):return False
+def resolve_binding(profile,g,scope="simulation",seq=None):
+    if scope!="simulation" or not verify_event(profile,g,seq):return None
+    cmd=profile["bindings"].get(g["label"])
+    if cmd not in COMMANDS:return None
     return {"command":cmd,"scope":"simulation","executed":False}
 class Gate:
-    def __init__(self):self.active=False;self.last={};self.seen=set();self.last_global=None
-    def arm(self,consent=False):self.active=consent is True
-    def emit(self,profile,g,scope="simulation",now=None):
-        if scope!="simulation" or not self.active or not isinstance(g,dict) or g.get("abstain") is not False or g.get("hold_seconds",0)<.299 or g.get("confidence",0)<.64 or g.get("margin",0)<.038:return {"accepted":False,"reason":"Inativo, abstido, sem ativação ou fora de escopo","executed":False}
-        binding=resolve_binding(profile,g,scope);cmd=binding["command"] if binding else None;sid=g.get("session_id");ts=g.get("end_ts");evidence=g.get("evidence");now=time.monotonic() if now is None else now
-        if cmd not in COMMANDS or not sid or not finite(ts) or not evidence:return {"accepted":False,"reason":"Binding ou evidência inválida","executed":False}
-        if not finite(now) or (self.last_global is not None and now-self.last_global<1.2) or (sid,evidence) in self.seen or (sid in self.last and ts-self.last[sid]<1.2):return {"accepted":False,"reason":"Debounce / cooldown (1,2 s)","executed":False}
+    def __init__(self):self.active=False;self.last={};self.seen=set();self.last_global=None;self.armed_profile=None
+    def arm(self,consent=False,profile=None):
+        self.active=False;self.armed_profile=None
+        if consent is True:
+            try:validate_profile(profile);self.armed_profile=digest(profile);self.active=True
+            except (ValueError,KeyError,TypeError,AttributeError):pass
+    def emit(self,profile,g,scope="simulation",now=None,seq=None):
+        if scope!="simulation" or not self.active:return {"accepted":False,"reason":"Inativo ou fora de escopo","executed":False}
+        try:current=digest(validate_profile(profile))
+        except (ValueError,KeyError,TypeError,AttributeError):current=None
+        if current!=self.armed_profile:
+            self.arm(False);return {"accepted":False,"reason":"Perfil mudou; consentimento de simulação deve ser renovado","executed":False}
+        # Missing or fabricated event, NaN, stale profile and revoked source
+        # consent all fail closed; no direct event-only acceptance.
+        binding=resolve_binding(profile,g,scope,seq)
+        if not binding:return {"accepted":False,"reason":"Binding/evento sem prova reproduzível ou confiança insuficiente","executed":False}
+        cmd=binding["command"];sid=g["session_id"];ts=g["end_ts"];evidence=g["evidence"];now=time.monotonic() if now is None else now
+        if not finite(now) or now<0 or (self.last_global is not None and now-self.last_global<1.2) or evidence in self.seen or (sid in self.last and ts-self.last[sid]<1.2):return {"accepted":False,"reason":"Debounce / cooldown (1,2 s) / replay de conteúdo","executed":False}
         if len(self.seen)>=1000:return {"accepted":False,"reason":"Capacidade de recibos da sessão atingida","executed":False}
-        self.seen.add((sid,evidence));self.last[sid]=ts;self.last_global=now
-        return {"accepted":True,"command":cmd,"kind":"simulation_only","executed":False,"receipt":digest([sid,evidence,cmd,ts])}
+        self.seen.add(evidence);self.last[sid]=ts;self.last_global=now
+        return {"accepted":True,"command":cmd,"kind":"simulation_only","executed":False,"receipt":digest([sid,evidence,cmd,ts,g["profile_sha"],g["sequence_sha"]])}
 def votra_clock():
     p=Path(os.environ.get("LOCALAPPDATA",""))/"Programs"/"VOTRA"/"votra"/"timebase.py"
     try:
@@ -178,13 +197,13 @@ def demo_profile():
         bind(p,label,COMMANDS[j])
     return p
 def evaluate(seed_offset=0):
-    p=demo_profile();gate=Gate();gate.arm(True);tp=fp=fn=abstain=0;times=[];conf={};rows=[]
+    p=demo_profile();gate=Gate();gate.arm(True,p);tp=fp=fn=abstain=0;times=[];gate_times=[];conf={};rows=[]
     cases=[(label,f"test-{seed_offset}-{j}-{i}",1000+seed_offset+j*100+i,"normal",23+i%10) for j,label in enumerate(LABELS) for i in range(10)]
     cases +=[(label,f"unknown-{seed_offset}-{j}-{i}",3000+seed_offset+j*40+i,variant,28) for j,(label,variant) in enumerate([("repouso","normal"),("reverso","normal"),("zigzag","normal"),("ambíguo","normal"),("erguer braço","occlusion"),("pinça","lowconfidence"),("fechar mão","timestamp"),("varrer braço","no-consent"),("erguer braço","no-hold"),("pinça","no-tail"),("fechar mão","warp"),("erguer braço","face")]) for i in range(4)]
     for index,(label,sid,seed,var,n) in enumerate(cases):
-        truth=label if sid.startswith("test-") else "unknown";t=time.perf_counter();g=classify(p,fixture(label,sid,seed,var,n));times.append((time.perf_counter()-t)*1000);a=gate.emit(p,g,now=index*2.0);pred=g["label"] if a["accepted"] else "abstain";conf.setdefault(truth,{});conf[truth][pred]=conf[truth].get(pred,0)+1
+        truth=label if sid.startswith("test-") else "unknown";t=time.perf_counter();seq=fixture(label,sid,seed,var,n);g=classify(p,seq);times.append((time.perf_counter()-t)*1000);gt=time.perf_counter();a=gate.emit(p,g,now=index*2.0,seq=seq);gate_times.append((time.perf_counter()-gt)*1000);pred=g["label"] if a["accepted"] else "abstain";conf.setdefault(truth,{});conf[truth][pred]=conf[truth].get(pred,0)+1
         if pred=="abstain":abstain+=1;fn+=truth!="unknown"
         elif pred==truth:tp+=1
         else:fp+=1;fn+=truth!="unknown"
         rows.append({"session":sid,"expected":truth,"predicted":pred,"reason":g["reason"],"executed":a["executed"]})
-    return {"sessions":len(cases),"train_sessions":20,"known":40,"unknown":48,"tp":tp,"fp":fp,"fn":fn,"precision":tp/max(1,tp+fp),"recall":tp/max(1,tp+fn),"abstention":abstain/len(cases),"false_action_fixture":sum(r["expected"]=="unknown" and r["predicted"]!="abstain" for r in rows),"physical_actions":sum(r["executed"] for r in rows),"p95_ms":sorted(times)[math.ceil(.95*len(times))-1],"confusion":conf,"rows":rows}
+    return {"sessions":len(cases),"train_sessions":20,"known":40,"unknown":48,"tp":tp,"fp":fp,"fn":fn,"precision":tp/max(1,tp+fp),"recall":tp/max(1,tp+fn),"abstention":abstain/len(cases),"false_action_fixture":sum(r["expected"]=="unknown" and r["predicted"]!="abstain" for r in rows),"physical_actions":sum(r["executed"] for r in rows),"p95_ms":sorted(times)[math.ceil(.95*len(times))-1],"gate_p95_ms":sorted(gate_times)[math.ceil(.95*len(gate_times))-1],"latency_scope":"p95_ms = classifier; gate_p95_ms = replay/binding guard, offline fixture; no device latency","confusion":conf,"rows":rows}

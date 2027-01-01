@@ -141,10 +141,10 @@ class Studio(QWidget):
         if ok:M.bind(self.profile,l,c);self.refresh()
     def arm(self):
         if self.gate.active:self.gate.arm(False)
-        elif QMessageBox.question(self,"Ativar simulador","Somente simulação de recibos. Nenhum comando de sistema, câmera ou ação real será executado.")==QMessageBox.StandardButton.Yes:self.gate.arm(True)
+        elif QMessageBox.question(self,"Ativar simulador","Somente simulação de recibos. Nenhum comando de sistema, câmera ou ação real será executado.")==QMessageBox.StandardButton.Yes:self.gate.arm(True,self.profile)
         self.refresh()
     def simulate(self):
-        g=M.classify(self.profile,self.seq);a=self.gate.emit(self.profile,g);self.last_result=(g,a);self.status.setText("Resultado de simulação, sem efeito real.");self.refresh()
+        g=M.classify(self.profile,self.seq);a=self.gate.emit(self.profile,g,seq=self.seq);self.last_result=(g,a);self.status.setText("Resultado de simulação, sem efeito real.");self.refresh()
     def validation(self):
         if self.worker and self.worker.isRunning():return
         self.status.setText("Validação sintética independente em segundo plano…");self.worker=ValidationWorker(self);self.worker.complete.connect(self.validation_done);self.worker.start()
