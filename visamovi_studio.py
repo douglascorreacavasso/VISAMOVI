@@ -77,8 +77,6 @@ class Studio(QWidget):
         for label in TABS[i][1]:
             b=QPushButton(label);b.clicked.connect(actions[label]);self.tools.addWidget(b)
             if label=="Câmera consentida":b.setText("Câmera consentida\nINDISPONÍVEL R0");b.setToolTip("Nenhum acesso a sensores nesta versão")
-        if i==0:
-            b=QPushButton("Vídeo sintético offline");b.setObjectName("syntheticVideo");b.clicked.connect(self.video_fixture);self.tools.addWidget(b)
         self.tools.addStretch();self.canvas.setVisible(i==0);self.table.setVisible(i!=0);self.refresh()
     def refresh(self):
         labs=sorted({t["label"] for t in self.profile["templates"]});self.table.setRowCount(len(labs))
@@ -89,14 +87,6 @@ class Studio(QWidget):
             g,a=self.last_result;text+=f"\n\nResultado: {g.get('label') or 'ABSTENÇÃO'}\nConfiança: {g['confidence']:.3f}\nMargem: {g['margin']:.3f}\n{a.get('command') or a.get('reason')}\nExecutado: NÃO"
         if self.last_eval:text+=f"\n\nFixture: {self.last_eval['precision']:.1%} precisão\n{self.last_eval['recall']:.1%} recall\nFA: {self.last_eval['false_action_fixture']}\nP95: {self.last_eval['p95_ms']:.1f} ms"
         self.proof.setText(text);self.canvas.update()
-    def video_fixture(self):
-        if QMessageBox.question(self,"Vídeo sintético offline","Gerar e analisar apenas um vídeo geométrico interno, temporário? Sem sensores, identificação, vídeo pessoal ou ações.")!=QMessageBox.StandardButton.Yes:return
-        self.pause()
-        try:
-            from visamovi_video_panel import VideoFixtureDialog
-            dlg=VideoFixtureDialog(self);dlg.exec()
-            self.status.setText("Vídeo sintético encerrado; nenhum vídeo ou ação real, simulador desarmado.")
-        except (ValueError,OSError,ImportError,RuntimeError) as e:self.status.setText("Vídeo sintético recusado: "+str(e))
     def no_camera(self):self.status.setText("Sensor não implementado e jamais acionado neste R0. Use Abrir exemplo com keypoints autorizados.")
     def calibrate(self):
         try:M.normalize(self.seq);self.status.setText("Âncoras e escalas verificadas no exemplo; nenhuma medida física.")
